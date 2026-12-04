@@ -41,10 +41,17 @@ def parse_futures_ticker(message: str) -> float:
 class PriceClient:
     """Fetches the current price from a spot exchange."""
 
-    def __init__(self, session: requests.Session | None = None, timeout: float = 10.0):
+    def __init__(
+        self,
+        session: requests.Session | None = None,
+        timeout: float = 10.0,
+        log_interval: float = 60.0,
+    ):
         self.session = session or requests.Session()
         self.session.headers.setdefault("User-Agent", "crypto-indicator/2.0")
         self.timeout = timeout
+        self.log_interval = log_interval
+        self._last_failure_log: dict[tuple[str, str], float] = {}
 
     def fetch(self, source: str, symbol: str) -> float | None:
         try:
@@ -58,8 +65,16 @@ class PriceClient:
                 return self._blockchain()
             raise ValueError(f"unknown source: {source}")
         except (requests.RequestException, ValueError, KeyError, TypeError, IndexError) as exc:
-            log.warning("%s price for %s failed: %s", source, symbol, exc)
+            self._log_failure(source, symbol, exc)
             return None
+
+    def _log_failure(self, source: str, symbol: str, exc: Exception) -> None:
+        key = (source, symbol)
+        now = time.monotonic()
+        last = self._last_failure_log.get(key, float("-inf"))
+        if now - last >= self.log_interval:
+            self._last_failure_log[key] = now
+            log.warning("%s price for %s failed: %s", source, symbol, exc)
 
     def _get(self, url: str, **kwargs) -> dict:
         response = self.session.get(url, timeout=self.timeout, **kwargs)

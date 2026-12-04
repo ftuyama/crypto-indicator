@@ -7,14 +7,16 @@ menu bar title and as the tray tooltip on every platform.
 from __future__ import annotations
 
 import logging
+import signal
 import threading
 
 import pystray
 from PIL import Image
 
 from crypto_indicator import ICONS_DIR
-from crypto_indicator.alerts import AlertEngine
-from crypto_indicator.notify import format_price, handle_events
+from crypto_indicator.alerts import AlertEngine, SoundAlert
+from crypto_indicator.config import save as save_config
+from crypto_indicator.notify import format_price, handle_events, send_notification
 from crypto_indicator.sources import (
     SOURCE_BINANCE_FUTURES,
     SOURCE_BLOCKCHAIN,
@@ -28,6 +30,7 @@ log = logging.getLogger(__name__)
 COINS = ("btc", "eth", "link", "eos", "dock")
 BTC_ONLY_SOURCES = (SOURCE_BINANCE_FUTURES, SOURCE_BLOCKCHAIN)
 POLL_INTERVAL = 1.0
+MAX_POLL_BACKOFF = 60.0
 
 
 def to_symbol(coin: str) -> str:
@@ -46,6 +49,7 @@ class TrayApp:
             self.symbol = to_symbol("btc")
         self.price: float | None = None
         self.alerts = AlertEngine()
+        self.alerts_paused = False
         self.client = PriceClient()
 
         self._stop = threading.Event()
@@ -59,6 +63,7 @@ class TrayApp:
             "crypto-indicator",
             menu=self._build_menu(),
         )
+        save_config(self.source, self.symbol)
 
     def run(self) -> None:
         self.icon.run(setup=self._setup)
@@ -92,6 +97,13 @@ class TrayApp:
             pystray.Menu.SEPARATOR,
             *coin_items,
             pystray.Menu.SEPARATOR,
+            pystray.MenuItem(
+                "Pause alerts",
+                self._toggle_pause,
+                checked=lambda _item: self.alerts_paused,
+            ),
+            pystray.MenuItem("Test alert", self._test_alert),
+            pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit", self._quit),
         )
 
@@ -124,6 +136,7 @@ class TrayApp:
         self._update_label()
         self._restart_workers()
         self.icon.update_menu()
+        save_config(self.source, self.symbol)
 
     def select_coin(self, coin: str) -> None:
         if self.source in BTC_ONLY_SOURCES:
@@ -136,6 +149,15 @@ class TrayApp:
         self._update_label()
         self._restart_workers()
         self.icon.update_menu()
+        save_config(self.source, self.symbol)
+
+    def _toggle_pause(self, icon, _item) -> None:
+        self.alerts_paused = not self.alerts_paused
+        icon.update_menu()
+
+    def _test_alert(self, _icon, _item) -> None:
+        handle_events([SoundAlert("beep.wav")])
+        send_notification("crypto-indicator", "Test alert")
 
     def _restart_workers(self) -> None:
         self._stop_workers()
@@ -165,15 +187,20 @@ class TrayApp:
             self._poller = None
 
     def _poll_loop(self, stop: threading.Event) -> None:
+        delay = POLL_INTERVAL
         while not stop.is_set():
             price = self.client.fetch(self.source, self.symbol)
             if price is not None and not stop.is_set():
                 self._on_price(price)
-            stop.wait(POLL_INTERVAL)
+                delay = POLL_INTERVAL
+            else:
+                delay = min(delay * 2, MAX_POLL_BACKOFF)
+            stop.wait(delay)
 
     def _on_price(self, price: float) -> None:
         self.price = price
-        handle_events(self.alerts.evaluate(self.source, self.symbol, price))
+        if not self.alerts_paused:
+            handle_events(self.alerts.evaluate(self.source, self.symbol, price))
         self._update_label()
 
     def _update_label(self) -> None:
@@ -226,9 +253,12 @@ class TrayApp:
         if indicator is not None:
             _call_ui_thread(lambda: indicator.set_label(text, ""))
 
-    def _quit(self, icon, _item) -> None:
+    def stop(self) -> None:
         self._stop_workers()
-        icon.stop()
+        _call_ui_thread(self.icon.stop)
+
+    def _quit(self, _icon, _item) -> None:
+        self.stop()
 
 
 def _call_ui_thread(func) -> None:
@@ -250,5 +280,15 @@ def _call_ui_thread(func) -> None:
     GLib.idle_add(func)
 
 
+def _install_sigterm_handler(app: TrayApp) -> None:
+    """Stop cleanly when ``stop.sh`` sends SIGTERM."""
+    try:
+        signal.signal(signal.SIGTERM, lambda *_: app.stop())
+    except ValueError:
+        pass
+
+
 def run(source: str, symbol: str) -> None:
-    TrayApp(source, symbol).run()
+    app = TrayApp(source, symbol)
+    _install_sigterm_handler(app)
+    app.run()

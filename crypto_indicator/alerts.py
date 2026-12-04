@@ -8,6 +8,8 @@ symbol scales its thresholds by its own gain factor.
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 
@@ -37,12 +39,19 @@ def symbol_gain(symbol: str) -> float:
 class AlertEngine:
     """Turns a stream of prices into sound and notification events."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        cooldown: float = 5.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.cooldown = cooldown
+        self.clock = clock
         self.timer = 0
         self.mark_price: float | None = None
         self.last_price: float | None = None
         self.last_symbol: str | None = None
         self.last_source: str | None = None
+        self._last_event: dict[tuple[str, str], float] = {}
 
     def evaluate(self, source: str, symbol: str, price: float | None) -> list[AlertEvent]:
         if price is None or price <= 0:
@@ -54,11 +63,23 @@ class AlertEngine:
             self.mark_price = None
             self.last_price = None
             self.timer = 0
+            self._last_event.clear()
             return []
 
         events = self._check_short_term(symbol, price)
         events += self._check_long_term(symbol, price)
-        return events
+        return [event for event in events if self._allow(symbol, event)]
+
+    def _allow(self, symbol: str, event: AlertEvent) -> bool:
+        """Drop repeated identical events within the cooldown window."""
+        kind = event.sound if isinstance(event, SoundAlert) else "notification"
+        key = (symbol, kind)
+        now = self.clock()
+        last = self._last_event.get(key)
+        if last is not None and now - last < self.cooldown:
+            return False
+        self._last_event[key] = now
+        return True
 
     def _check_short_term(self, symbol: str, price: float) -> list[AlertEvent]:
         if self.last_price is None:
@@ -72,7 +93,7 @@ class AlertEngine:
 
         if symbol == "btcusdt":
             if delta > 2 * gain:
-                events.append(SoundAlert("great.mp3"))
+                events.append(SoundAlert("great.wav"))
             elif delta > gain:
                 events.append(SoundAlert("good.wav"))
             elif delta < -2 * gain:
@@ -98,9 +119,9 @@ class AlertEngine:
         gain = symbol_gain(symbol)
 
         if delta > 3 * gain:
-            sound = "YES.mp3"
+            sound = "YES.wav"
         elif delta > 2 * gain:
-            sound = "great.mp3"
+            sound = "great.wav"
         elif delta > gain:
             sound = "good.wav"
         elif delta < -3 * gain:

@@ -23,10 +23,7 @@ def test_btc_small_rise_alerts():
 
     events = engine.evaluate("Binance", "btcusdt", 100.3)
 
-    assert [event for event in events if isinstance(event, SoundAlert)] == [
-        SoundAlert("good.wav"),
-        SoundAlert("good.wav"),
-    ]
+    assert [event for event in events if isinstance(event, SoundAlert)] == [SoundAlert("good.wav")]
     notifications = [event for event in events if isinstance(event, Notification)]
     assert notifications[0].symbol == "btcusdt"
     assert notifications[0].delta == pytest.approx(0.3)
@@ -40,7 +37,7 @@ def test_btc_large_rise_uses_stronger_sound():
 
     events = engine.evaluate("Binance", "btcusdt", 100.6)
 
-    assert SoundAlert("great.mp3") in events
+    assert SoundAlert("great.wav") in events
 
 
 def test_alt_coin_has_wider_threshold():
@@ -76,9 +73,28 @@ def test_long_term_mark_price_triggers():
 
     events = engine.evaluate("Binance", "btcusdt", 101.0)
 
-    assert SoundAlert("YES.mp3") in events
+    assert SoundAlert("YES.wav") in events
     assert any(isinstance(event, Notification) for event in events)
     assert engine.mark_price == 101.0
+
+
+def test_repeated_sound_is_suppressed_within_cooldown():
+    now = [0.0]
+    engine = AlertEngine(cooldown=10, clock=lambda: now[0])
+    engine.evaluate("Binance", "btcusdt", 100.0)
+    engine.evaluate("Binance", "btcusdt", 100.0)
+
+    now[0] = 1
+    first = engine.evaluate("Binance", "btcusdt", 100.3)
+    assert [event for event in first if isinstance(event, SoundAlert)] == [SoundAlert("good.wav")]
+
+    now[0] = 2
+    second = engine.evaluate("Binance", "btcusdt", 100.6)
+    assert SoundAlert("good.wav") not in second
+
+    now[0] = 11
+    third = engine.evaluate("Binance", "btcusdt", 100.9)
+    assert SoundAlert("good.wav") in third
 
 
 def test_mark_price_refreshes_every_thirty_samples():

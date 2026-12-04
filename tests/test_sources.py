@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 
 import pytest
 import requests
@@ -8,6 +10,7 @@ from crypto_indicator.sources import (
     SOURCE_BINANCE_FUTURES,
     SOURCE_BLOCKCHAIN,
     SOURCE_HUOBI,
+    FuturesStream,
     PriceClient,
     parse_futures_ticker,
 )
@@ -98,3 +101,80 @@ def test_parse_futures_ticker():
 def test_parse_futures_ticker_rejects_garbage():
     with pytest.raises(KeyError):
         parse_futures_ticker(json.dumps({"data": {}}))
+
+
+def test_futures_message_updates_price_and_timestamp():
+    prices = []
+    stream = FuturesStream(prices.append)
+    stream._last_message = 0.0
+
+    stream._on_message(None, json.dumps({"data": {"c": "49493.08"}}))
+
+    assert prices == [pytest.approx(49493.08)]
+    assert stream._last_message > 0
+
+
+def test_futures_message_ignores_garbage():
+    prices = []
+    stream = FuturesStream(prices.append)
+
+    stream._on_message(None, json.dumps({"data": {}}))
+
+    assert prices == []
+
+
+def test_futures_open_resets_backoff():
+    stream = FuturesStream(lambda _price: None, min_backoff=1.0, max_backoff=30.0)
+    stream._backoff = 8.0
+
+    stream._on_open(None)
+
+    assert stream._backoff == 1.0
+
+
+def test_futures_watchdog_polls_when_stream_is_silent():
+    class FakeClient:
+        def fetch(self, _source, _symbol):
+            return 123.45
+
+    prices = []
+    stream = FuturesStream(
+        prices.append,
+        fallback_after=0.0,
+        fallback_interval=0.01,
+    )
+    stream._last_message = 0.0
+    stream._fallback_client = FakeClient()
+
+    thread = threading.Thread(target=stream._watch, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 1.0
+    while not prices and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    stream.stop()
+    thread.join(timeout=1.0)
+
+    assert prices
+    assert prices[0] == pytest.approx(123.45)
+
+
+def test_futures_stream_reconnects_and_backs_off(monkeypatch):
+    attempts = []
+    stream = FuturesStream(lambda _price: None, min_backoff=0.001, max_backoff=1.0)
+
+    class FakeApp:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def run_forever(self, **_kwargs):
+            attempts.append(1)
+            if len(attempts) >= 2:
+                stream._stop.set()
+
+    monkeypatch.setattr("crypto_indicator.sources.websocket.WebSocketApp", FakeApp)
+
+    stream._run()
+
+    assert len(attempts) == 2
+    assert stream._backoff == pytest.approx(0.002)

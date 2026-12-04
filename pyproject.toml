@@ -29,6 +29,9 @@ crypto-indicator = "crypto_indicator.cli:main"
 [tool.setuptools]
 packages = ["crypto_indicator"]
 
+[tool.setuptools.package-data]
+crypto_indicator = ["icons/*.png", "assets/alerts/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

@@ -44,6 +44,12 @@ python -m crypto_indicator --source Binance --symbol ethusdt
 python -m crypto_indicator --once   # print all prices and exit, no tray
 ```
 
+The selected source and coin are remembered between runs. Command-line flags
+override the saved choice.
+
+The tray menu also has **Pause alerts** (keeps updating the price without sounds
+or notifications) and **Test alert**.
+
 On Linux the tray icon needs a status notifier host. Install PyGObject and
 AppIndicator (or AyatanaAppIndicator); pystray uses that backend when available,
 including the price label. GNOME users also need the AppIndicator shell
@@ -60,7 +66,9 @@ macOS, using `crypto-indicator.pid` to track the process.
 The alert thresholds are unchanged from the original app: a one-sample delta
 triggers sounds and notifications, and a mark price compared every 30 samples
 catches slower moves. Each symbol scales the threshold by its own factor
-(BTC 0.2 %, DOCK 1 %, others 0.5 %). Sound files live in `assets/alerts/`.
+(BTC 0.2 %, DOCK 1 %, others 0.5 %). Repeated identical sounds or notifications
+are suppressed for 5 seconds to avoid alert spam. Sound files live in
+`crypto_indicator/assets/alerts/`.
 
 ## Development
 

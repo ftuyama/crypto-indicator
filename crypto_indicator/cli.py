@@ -4,6 +4,7 @@ import argparse
 import logging
 import sys
 
+from crypto_indicator.config import load
 from crypto_indicator.notify import format_price
 from crypto_indicator.sources import SOURCES, PriceClient
 
@@ -13,13 +14,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--source",
         choices=SOURCES,
-        default=SOURCES[0],
-        help="price source to start with (default: Binance Futures)",
+        help="price source to start with (default: saved value or Binance Futures)",
     )
     parser.add_argument(
         "--symbol",
-        default="btcusdt",
-        help="lower-case symbol to start with, e.g. ethusdt (default: btcusdt)",
+        help="symbol to start with, e.g. ethusdt (default: saved value or btcusdt)",
     )
     parser.add_argument(
         "--once",
@@ -34,13 +33,19 @@ def main(argv: list[str] | None = None) -> int:
         format="%(levelname)s %(name)s: %(message)s",
     )
 
+    saved = load()
+    source = args.source or saved.get("source") or SOURCES[0]
+    if source not in SOURCES:
+        source = SOURCES[0]
+    symbol = (args.symbol or saved.get("symbol") or "btcusdt").lower()
+
     if args.once:
-        return _print_prices(args.symbol)
+        return _print_prices(symbol)
 
     from crypto_indicator.tray import run
 
     try:
-        run(args.source, args.symbol)
+        run(source, symbol)
     except KeyboardInterrupt:
         pass
     return 0
