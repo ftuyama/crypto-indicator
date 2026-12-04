@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "crypto-indicator"
+version = "2.0.0"
+description = "Cryptocurrency price ticker in your system tray"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = [
+    "Pillow>=11.0",
+    "pystray>=0.19.5",
+    "requests>=2.32",
+    "websocket-client>=1.8",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.8",
+]
+
+[project.scripts]
+crypto-indicator = "crypto_indicator.cli:main"
+
+[tool.setuptools]
+packages = ["crypto_indicator"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

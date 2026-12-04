@@ -1,5 +1,11 @@
-
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
 nohup.out
-*.pyc
-.pyc
-icon*.png
+crypto-indicator.pid
